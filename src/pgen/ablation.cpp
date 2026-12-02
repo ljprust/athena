@@ -54,7 +54,7 @@ std::vector<Real> r_in, rho_in, pres_in;
 namespace {
 // problem parameters which are useful to make global to this file
 Real rho_inf, vel_inf, pres_inf, gammagas; 
-Real R_planet, GM_planet, rho_inner, pres_inner;
+Real R_planet, GM_planet, rho_inner, pres_inner, x1min;
 bool diode, staticBoundary;
 int  NumToRead;
 } // namespace
@@ -76,13 +76,14 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
   gammagas       = pin->GetOrAddReal(   "hydro",   "gamma",          0.0);
   diode          = pin->GetOrAddBoolean("problem", "diode",          false);
   staticBoundary = pin->GetOrAddBoolean("problem", "staticBoundary", false);
-  rho_inner      = pin->GetOrAddReal(   "problem", "rho_inner",      0.0);
-  pres_inner     = pin->GetOrAddReal(   "problem", "pres_inner",     0.0);
+  //rho_inner      = pin->GetOrAddReal(   "problem", "rho_inner",      0.0);
+  //pres_inner     = pin->GetOrAddReal(   "problem", "pres_inner",     0.0);
   NumToRead      = pin->GetOrAddInteger("problem", "NumToRead",      0);
+  x1min          = pin->GetOrAddReal(   "mesh"   , "x1min",          0.0);
 
   // enroll boundary conditions
   EnrollUserBoundaryFunction(BoundaryFace::outer_x1, WindTunnelInflowOutflow);
-  //EnrollUserBoundaryFunction(BoundaryFace::inner_x1, PlanetInnerBoundary);
+  EnrollUserBoundaryFunction(BoundaryFace::inner_x1, PlanetInnerBoundary);
 
   // read in planet profile from text files
   char rFile[256], rhoFile[256], presFile[256];
@@ -110,6 +111,13 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   // get the radius of the planet surface
   R_planet = r_in[NumToRead-1];
+
+  if (x1min < r_in[0]) {
+    std::stringstream msg;
+    msg << "### FATAL ERROR in ablation.cpp ProblemGenerator" << std::endl
+        << "planet profile does not extend past inner boundary" << std::endl;
+        ATHENA_ERROR(msg);
+  }
 
   return;
 }
@@ -176,6 +184,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
         // finally, set all fluid variables
         phydro->u(IDN,k,j,i) = rho;
         pscalars->s(0,k,j,i) = scalar*rho;
+        pscalars->s(1,k,j,i) = 0.0; // material leaked from boundary is initially zero everywhere
         phydro->u(IEN,k,j,i) = pres/(gammagas-1.0) + 0.5*rho*vel*vel;
         if (std::strcmp(COORDINATE_SYSTEM, "cylindrical") == 0) {
           phydro->u(IM1,k,j,i) =  rho*vel*std::cos(x2); // radial
@@ -259,15 +268,41 @@ void WindTunnelInflowOutflow(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real>
 
 //----------------------------------------------------------------------------------------
 //! \fn void PlanetInnerBoundary()
-//  \brief Sets constant inner boundary
+//  \brief Sets constant inner boundary based on input profile
 
 void PlanetInnerBoundary(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &prim, FaceField &b,
                          Real time, Real dt,
                          int il, int iu, int jl, int ju, int kl, int ku, int ngh) {
 
+  Real rho, pres, x1;
+  int index;
+  Real r_L, r_R, rho_L, rho_R, pres_L, pres_R;
+
   for (int k=kl; k<=ku; ++k) {
     for (int j=jl; j<=ju; ++j) {
       for (int i=1;  i<=ngh; ++i) {
+
+        x1 = pco->x1v(i);
+
+        index = -1;
+        for (int l=0; l<NumToRead; ++l) {
+          if (r_in[l]>x1) {
+            index = l;
+            break;
+          }
+        }
+
+        r_L    = r_in[index-1];
+        r_R    = r_in[index];
+        rho_L  = rho_in[index-1];
+        rho_R  = rho_in[index];
+        pres_L = pres_in[index-1];
+        pres_R = pres_in[index];
+        rho    = rho_L  + (rho_R-rho_L)   * (x1-r_L) / (r_R-r_L);
+        pres   = pres_L + (pres_R-pres_L) * (x1-r_L) / (r_R-r_L);
+
+        rho  = std::max(rho,  rho_inf);
+        pres = std::max(pres, pres_inf);
 
         prim(IDN,k,j,il-i) = rho_inner;
         prim(IM1,k,j,il-i) = 0.0;
@@ -276,6 +311,7 @@ void PlanetInnerBoundary(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &pr
         prim(IEN,k,j,il-i) = pres_inner;
 
         pmb->pscalars->r(0,k,j,i) = 1.0;
+        pmb->pscalars->r(1,k,j,i) = 1.0;
 
       }
     }
