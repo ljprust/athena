@@ -30,14 +30,17 @@ import athena_read
 # for parsing text
 import re
 
-plotCircle    = False      # plots a circle centered on the origin
+# colormaps
+import cmasher as cmr
+
+plotCircle    = True      # plots a circle centered on the origin
 circleRadius  = 7.0e9
 nfiles        = 1          # number of files to analyze
 first         = 100          # number of first file
 interval      = 1          # interval between file numbers
 fileprefix    = 'wt.out1.' # file name before number
 filesuffix    = '.athdf'   # file name after number
-paramfilename = None # 'athinput.windtunnel_wedge'
+paramfilename = 'athinput.windtunnel_wedge'
 
 # pattern matching the line "GM = ?" in parameter file (can be in scientific notation)
 GM_pattern = r"^GM\s*=\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)"
@@ -248,8 +251,20 @@ def main(myj,**kwargs):
             saveasprefix = 'vz'
             data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
                                      level=level)
+        elif quantities[0] == 'user_out_var1' :
+            cbar_label = r'uov0'
+            saveasprefix = 'uov0_'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'divv' :
+            cbar_label = r'$\nabla\cdot v$'
+            saveasprefix = 'divv'
+            data = athena_read.athdf('wt.out2.'+filename[myj]+filesuffix, level=level)
+            data2 = athena_read.athdf(fileprefix+filename[myj]+filesuffix, quantities=['rho'], level=level)
+            rho = data2['rho']
+            data['divv'] = data['user_out_var0']/rho-(data['user_out_var1']+data['user_out_var2']+data['user_out_var3'])/rho
         else :
-            printf('QUANTITY NOT DETECTED')
+            print('QUANTITY NOT DETECTED')
         time = data['Time']
 
     # Extract basic coordinate information
@@ -471,7 +486,7 @@ def main(myj,**kwargs):
     plt.xticks(fontsize=14) # 15)
     plt.yticks(fontsize=14) # 15)
     if plotCircle :
-        circle = plt.Circle((0.0,0.0), circleRadius, fc='None', ec='r', lw=1.0, ls='--')
+        circle = plt.Circle((0.0,0.0), circleRadius, fc='None', ec='k', lw=1.0, ls='-')
         plt.gca().add_patch(circle)
     if kwargs['stream'] is not None:
         with warnings.catch_warnings():
