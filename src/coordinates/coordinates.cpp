@@ -34,7 +34,7 @@ Coordinates::Coordinates(MeshBlock *pmb, ParameterInput *pin, bool flag) :
   Coordinates::boundary_center_x2 = pin->GetOrAddReal("problem","boundary_center_x2",0.0);
   Coordinates::boundary_center_x3 = pin->GetOrAddReal("problem","boundary_center_x3",0.0);
   Coordinates::boundary_radius    = pin->GetOrAddReal("problem","boundary_radius"   ,0.0);
-  Coordinates::fShearFactor       = pin->GetOrAddReal("problem","fShearFactor"      ,0.0);
+  Coordinates::fShearFactor       = pin->GetOrAddReal("problem","fShearFactor"      ,1.0);
   Coordinates::boundary_semiaxis_a = pin->GetOrAddReal("problem","boundary_semiaxis_a",0.0);
   Coordinates::boundary_semiaxis_b = pin->GetOrAddReal("problem","boundary_semiaxis_b",0.0);
   Coordinates::boundary_semiaxis_c = pin->GetOrAddReal("problem","boundary_semiaxis_c",0.0);
