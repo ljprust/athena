@@ -58,6 +58,9 @@ class Coordinates {
   static Real boundary_semiaxis_a;
   static Real boundary_semiaxis_b;
   static Real boundary_semiaxis_c;
+  // arrays to store components of velocity divergence
+  AthenaArray<Real> fluxDivX1;
+  AthenaArray<Real> vDotGradRho;
 
   // functions...
   // ...to identify boundary cells and faces

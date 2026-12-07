@@ -20,7 +20,6 @@ Requires scipy if making a stream plot.
 # Python standard modules
 import argparse
 import warnings
-warnings.simplefilter(action='ignore', category=FutureWarning)
 
 # Other Python modules
 import numpy as np
@@ -28,14 +27,59 @@ import numpy as np
 # Athena++ modules
 import athena_read
 
-gamma= 5.0/3.0
-Pinf = 1.0/gamma # 9109.0
-rhoinf = 1.0 # 6.76e-9
-nfiles = 1
-first = 50
-interval = 1
-fileprefix = 'wt.out1.'
-filesuffix = '.athdf'
+# for parsing text
+import re
+
+# colormaps
+import cmasher as cmr
+
+plotCircle    = True      # plots a circle centered on the origin
+circleRadius  = 7.0e9
+nfiles        = 1          # number of files to analyze
+first         = 100          # number of first file
+interval      = 1          # interval between file numbers
+fileprefix    = 'wt.out1.' # file name before number
+filesuffix    = '.athdf'   # file name after number
+paramfilename = 'athinput.windtunnel_wedge'
+
+# pattern matching the line "GM = ?" in parameter file (can be in scientific notation)
+GM_pattern = r"^GM\s*=\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)"
+GM_value = None
+
+gamma_pattern = r"^gamma\s*=\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)"
+gamma = None
+
+print('Parsing parameter file...')
+if (paramfilename is not None) :
+    with open(paramfilename, "r") as file:
+        for line in file:
+            match = re.search(gamma_pattern, line)
+            if match:
+                # extract the string representation and convert to a float
+                gamma = float(match.group(1))
+                break # stop checking the file once found
+if (paramfilename is not None) :
+    # open and process the parameter file
+    with open(paramfilename, "r") as file:
+        for line in file:
+            match = re.search(GM_pattern, line)
+            if match:
+                # extract the string representation and convert to a float
+                GM_value = float(match.group(1))
+                break # stop checking the file once found
+
+# verify and use the float value
+if GM_value is not None:
+    print(f"    Detected GM = {GM_value}")
+else:
+    GM_value = 0.0
+    print("    Did not read GM from parameter file")
+
+if gamma is not None:
+    print(f"    Detected gamma = {gamma}")
+else:
+    gamma = 0.0
+    print("    Did not read gamma from parameter file")
 
 # create list of filenames
 filename = []
@@ -47,18 +91,18 @@ for i in range(0, nfiles) :
 
 # Main function
 def main(myj,**kwargs):
-    if(nfiles>0):
+
+    if(nfiles>0):       
         kwargs['data_file'] = fileprefix+filename[myj]+filesuffix
-    print 'starting file',kwargs['data_file']
+    print('starting file',kwargs['data_file'])
 
     # Load function for transforming coordinates
     if kwargs['stream'] is not None:
         from scipy.ndimage import map_coordinates
 
     # Load Python plotting modules
-    if kwargs['output_file'] != 'show':
-        import matplotlib
-        matplotlib.use('agg')
+    import matplotlib
+    matplotlib.use('agg')
     import matplotlib.pyplot as plt
     import matplotlib.colors as colors
 
@@ -98,29 +142,54 @@ def main(myj,**kwargs):
         if quantities[0] == 'Levels':
             data = athena_read.athdf(kwargs['data_file'], quantities=quantities[1:],
                                      level=level, return_levels=True)
-        elif kwargs['entropy'] :
-            entinf    = Pinf*np.power(rhoinf,-gamma)
+        elif quantities[0] == 'entropy' :
+            cbar_label = r'$P/\rho^\gamma$'
+            saveasprefix = 'entropy'
             data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
-            data['rho'] = data['press']*np.power(data['rho'],-gamma)/entinf
-        elif kwargs['enthalpy'] :
-            data      = athena_read.athdf(kwargs['data_file'], quantities=['rho'],
+            data['entropy'] = data['press']*np.power(data['rho'],-gamma)
+        elif quantities[0] == 'enthalpy' :
+            cbar_label = r'$h$'
+            saveasprefix = 'enthalpy'
+            data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
-            datapress = athena_read.athdf(kwargs['data_file'], quantities=['press'],
+            data['enthalpy'] = gamma/(gamma-1.0)*data['press']/data['rho']
+        elif quantities[0] == 'r0' :
+            cbar_label = r'$\chi$'
+            saveasprefix = 'r0_'
+            data = athena_read.athdf(kwargs['data_file'], quantities=['r0'],
                                      level=level)
-            data['rho'] = gamma/(gamma-1.0)*datapress['press']/data['rho']
-        elif kwargs['bound'] :
-            data      = athena_read.athdf(kwargs['data_file'], quantities=['rho'],
+        elif quantities[0] == 'rhor0' :
+            cbar_label = r'$\chi\rho$'
+            saveasprefix = 'rhor0_'
+            data = athena_read.athdf(kwargs['data_file'], level=level)
+            data['rhor0'] = data['rho']*data['r0']
+        elif quantities[0] == 'bernoulli' :
+            data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
-            datapress = athena_read.athdf(kwargs['data_file'], quantities=['press'],
+            data['bernoulli'] = 0.5*data['rho']*(data['vel1']*data['vel1']+data['vel2']*data['vel2']+data['vel3']*data['vel3']) + data['press']
+        elif quantities[0] == 'energy' :
+            cbar_label = 'Specific Energy'
+            saveasprefix = 'energy'
+            data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
-            coordinates = data['Coordinates'].decode('ascii', 'replace')
-            r = data['x1v']
-            datavel1 = athena_read.athdf(kwargs['data_file'], quantities=['vel_xyz1'],
+            data['energy'] = 0.5*(data['vel1']*data['vel1']+data['vel2']*data['vel2']+data['vel3']*data['vel3']) + data['press']/(gamma-1.0)/data['rho']
+        elif quantities[0] == 'kinetic' :
+            cbar_label = 'Kinetic Energy'
+            saveasprefix = 'kinetic'
+            data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
-            datavel2 = athena_read.athdf(kwargs['data_file'], quantities=['vel_xyz2'],
+            data['kinetic'] = 0.5*(data['vel1']*data['vel1']+data['vel2']*data['vel2']+data['vel3']*data['vel3'])
+        elif quantities[0] == 'totalenthalpy' :
+            cbar_label = r'$h_{\rm tot}$'
+            saveasprefix = 'htot'
+            data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
-            datavel3 = athena_read.athdf(kwargs['data_file'], quantities=['vel_xyz3'],
+            data['totalenthalpy'] = 0.5*(data['vel1']*data['vel1']+data['vel2']*data['vel2']+data['vel3']*data['vel3']) + data['press']*gamma/(gamma-1.0)/data['rho']
+        elif quantities[0] == 'mach' :
+            cbar_label = r'$\mathcal{M}$'
+            saveasprefix = 'mach'
+            data      = athena_read.athdf(kwargs['data_file'],
                                      level=level)
             data['rho'] = 0.5*(datavel1['vel_xyz1']*datavel1['vel_xyz1']+datavel2['vel_xyz2']*datavel2['vel_xyz2']+datavel3['vel_xyz3']*datavel3['vel_xyz3']) - kwargs['gm']/r + datapress['press']/(gamma-1.0)/data['rho']
         elif kwargs['head'] :
@@ -226,22 +295,74 @@ def main(myj,**kwargs):
                     Pgradrhoback[l] = 0.5*(rhoback[l]+rhoback[l+1])
                     Pgradrad[l] = r_face[l+1]
             '''
-        else :
+        elif quantities[0] == 'rho' :
+            cbar_label = r'$\rho$'
+            saveasprefix = 'rho'
             data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
                                      level=level)
+        elif quantities[0] == 'press' :
+            cbar_label = r'$P$'
+            saveasprefix = 'pres'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'vel1' :
+            cbar_label = r'$v_r$'
+            saveasprefix = 'vr'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'vel2' :
+            cbar_label = r'$v_\theta$'
+            saveasprefix = 'vtheta'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'vel3' :
+            cbar_label = r'$v_\phi$'
+            saveasprefix = 'vphi'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'vel_xyz1' :
+            cbar_label = r'$v_x$'
+            saveasprefix = 'vx'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'vel_xyz2' :
+            cbar_label = r'$v_y$'
+            saveasprefix = 'vy'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'vel_xyz3' :
+            cbar_label = r'$v_z$'
+            saveasprefix = 'vz'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'user_out_var1' :
+            cbar_label = r'uov0'
+            saveasprefix = 'uov0_'
+            data = athena_read.athdf(kwargs['data_file'], quantities=quantities,
+                                     level=level)
+        elif quantities[0] == 'divv' :
+            cbar_label = r'$\nabla\cdot v$'
+            saveasprefix = 'divv'
+            data = athena_read.athdf('wt.out2.'+filename[myj]+filesuffix, level=level)
+            data2 = athena_read.athdf(fileprefix+filename[myj]+filesuffix, quantities=['rho'], level=level)
+            rho = data2['rho']
+            data['divv'] = data['user_out_var0']/rho-(data['user_out_var1']+data['user_out_var2']+data['user_out_var3'])/rho
+        else :
+            print('QUANTITY NOT DETECTED')
         time = data['Time']
 
     # Extract basic coordinate information
     coordinates = data['Coordinates'].decode('ascii', 'replace')
-    r = data['x1v']
+    #r = data['x1v'] # this gives NaNs for some reason
     theta = data['x2v']
     phi = data['x3v']
     r_face = data['x1f']
     theta_face = data['x2f']
     phi_face = data['x3f']
-    nx1 = len(r)
+    nx1 = len(r_face-1)
     nx2 = len(theta)
     nx3 = len(phi)
+    r = 0.5*(r_face[1:nx1]+r_face[0:nx1-1])
 
     # Set radial extent
     if kwargs['r_max'] is not None:
@@ -278,7 +399,7 @@ def main(myj,**kwargs):
                                    / (2.0*np.pi + 2.0 * phi[0])) * (nx3 + 1)
         else:
             z_stream = np.linspace(-r_max, r_max, kwargs['stream_samples'])
-            z_grid_stream, x_grid_stream = np.meshgrid(x_stream, z_stream)
+            x_grid_stream, z_grid_stream = np.meshgrid(x_stream, z_stream)
             r_grid_stream_coord = (x_grid_stream.T**2 + z_grid_stream.T**2) ** 0.5
             theta_grid_stream_coord = np.pi - \
                 np.arctan2(x_grid_stream.T, -z_grid_stream.T)
@@ -314,25 +435,27 @@ def main(myj,**kwargs):
     # Perform slicing/averaging of scalar data
     if kwargs['midplane']:
         if nx2 % 2 == 0:
-            vals = np.mean(data[kwargs['quantity']][:, nx2/2-1:nx2/2+1, :], axis=1)
+            vals = np.mean(data[kwargs['quantity']][:, nx2//2-1:nx2//2+1, :], axis=1)
         else:
-            vals = data[kwargs['quantity']][:, nx2/2, :]
+            vals = data[kwargs['quantity']][:, nx2//2, :]
         if kwargs['average']:
             vals = np.repeat(np.mean(vals, axis=0, keepdims=True), nx3, axis=0)
     else:
         if kwargs['average']:
             vals_right = np.mean(data[kwargs['quantity']], axis=0)
             vals_left = vals_right
-        #else:
-        #    vals_right = 0.5 * (data[kwargs['quantity']]
-        #                        [-1, :, :] + data[kwargs['quantity']][0, :, :])
-        #    vals_left = 0.5 * (data[kwargs['quantity']][(nx3/2)-1, :, :]
-        #                       + data[kwargs['quantity']][nx3 / 2, :, :])
+        else:
+            vals_right = 0.5 * (data[kwargs['quantity']]
+                                [-1, :, :] + data[kwargs['quantity']][0, :, :])
+            vals_left = 0.5 * (data[kwargs['quantity']][(nx3//2)-1, :, :]
+                               + data[kwargs['quantity']][nx3//2, :, :])
+        '''
         else:
             vals_right = 0.5 * (data[kwargs['quantity']][nx3/4-1, :, :]
                                + data[kwargs['quantity']][nx3/4, :, :])
             vals_left = 0.5 * (data[kwargs['quantity']][nx3*3/4-1, :, :]
                                + data[kwargs['quantity']][nx3*3/4, :, :])
+        '''
 
     # Join scalar data through boundaries
     if not kwargs['midplane']:
@@ -343,12 +466,12 @@ def main(myj,**kwargs):
         if kwargs['midplane']:
             if nx2 % 2 == 0:
                 vals_r = np.mean(data[kwargs['stream'] + '1']
-                                 [:, nx2/2-1:nx2/2+1, :], axis=1).T
+                                 [:, nx2//2-1:nx2//2+1, :], axis=1).T
                 vals_phi = np.mean(data[kwargs['stream'] + '3']
-                                   [:, nx2/2-1:nx2/2+1, :], axis=1).T
+                                   [:, nx2//2-1:nx2//2+1, :], axis=1).T
             else:
-                vals_r = data[kwargs['stream'] + '1'][:, nx2/2, :].T
-                vals_phi = data[kwargs['stream'] + '3'][:, nx2/2, :].T
+                vals_r = data[kwargs['stream'] + '1'][:, nx2//2, :].T
+                vals_phi = data[kwargs['stream'] + '3'][:, nx2//2, :].T
             if kwargs['stream_average']:
                 vals_r = np.tile(np.reshape(np.mean(vals_r, axis=1), (nx1, 1)), nx3)
                 vals_phi = np.tile(np.reshape(np.mean(vals_phi, axis=1), (nx1, 1)), nx3)
@@ -360,9 +483,9 @@ def main(myj,**kwargs):
                 vals_theta_left = -vals_theta_right
             else:
                 vals_r_right = data[kwargs['stream'] + '1'][0, :, :].T
-                vals_r_left = data[kwargs['stream'] + '1'][nx3/2, :, :].T
+                vals_r_left = data[kwargs['stream'] + '1'][nx3//2, :, :].T
                 vals_theta_right = data[kwargs['stream'] + '2'][0, :, :].T
-                vals_theta_left = -data[kwargs['stream'] + '2'][nx3/2, :, :].T
+                vals_theta_left = -data[kwargs['stream'] + '2'][nx3//2, :, :].T
 
     # Join vector data through boundaries
     if kwargs['stream'] is not None:
@@ -433,24 +556,22 @@ def main(myj,**kwargs):
     vmin = kwargs['vmin']
     vmax = kwargs['vmax']
     if kwargs['logc']:
-        norm = colors.LogNorm()
+        norm = colors.LogNorm(vmin=vmin, vmax=vmax)
     else:
-        norm = colors.Normalize()
+        norm = colors.Normalize(vmin=vmin, vmax=vmax)
 
     # Make plot
-    plt.figure(figsize=[10.0,10.0])
-    im = plt.pcolormesh(y_grid/kwargs['lscale'], x_grid/kwargs['lscale'], vals, cmap=cmap, vmin=vmin, vmax=vmax, norm=norm)
+    plt.figure()
+    im = plt.pcolormesh(x_grid/kwargs['lscale'], y_grid/kwargs['lscale'], vals, cmap=cmap, norm=norm)
     #cont = plt.contour(y_grid[0:-1,0:-1], x_grid[0:-1,0:-1], vals, 1, colors='k',origin='lower')
     plt.gca().set_aspect('equal')
-    plt.xlim((-r_max/kwargs['lscale']+kwargs['xoffset'], r_max/kwargs['lscale']+kwargs['xoffset']))
-    plt.ylim((-r_max/kwargs['lscale'], r_max/kwargs['lscale']))
-    plt.xticks(fontsize=15)
-    plt.yticks(fontsize=15)
-    circle = plt.Circle((0.0,0.0), 0.02, fc='None', ec='k', lw=1.0)
-    circle2 = plt.Circle((0.0,0.0), 0.04245, fc='None', ec='k', lw=2.0, linestyle='--')
-    plt.gca().add_patch(circle)
-    plt.gca().add_patch(circle2)
-    #plt.set_cmap('inferno')
+    plt.gca().set_ylim(-r_max/kwargs['lscale']+kwargs['xoffset'], r_max/kwargs['lscale']+kwargs['xoffset'])
+    plt.gca().set_xlim(-r_max/kwargs['lscale'], r_max/kwargs['lscale'])
+    plt.xticks(fontsize=14) # 15)
+    plt.yticks(fontsize=14) # 15)
+    if plotCircle :
+        circle = plt.Circle((0.0,0.0), circleRadius, fc='None', ec='k', lw=1.0, ls='-')
+        plt.gca().add_patch(circle)
     if kwargs['stream'] is not None:
         with warnings.catch_warnings():
             warnings.filterwarnings(
@@ -462,69 +583,55 @@ def main(myj,**kwargs):
                 plt.streamplot(x_stream/kwargs['lscale'], y_stream/kwargs['lscale'], vals_x.T, vals_y.T,
                                density=kwargs['stream_density'], color='k')
             else:
-                plt.streamplot(z_stream/kwargs['lscale']+kwargs['xoffset'], x_stream/kwargs['lscale']-kwargs['xoffset'], vals_z.T, vals_x.T,
+                plt.streamplot(x_stream/kwargs['lscale'], z_stream/kwargs['lscale'], vals_x.T, vals_z.T,
                                density=kwargs['stream_density'], color='k')
+    plt.gca().set_aspect('equal')
     if kwargs['logr']:
         if kwargs['midplane']:
-            plt.xlabel(r'$\log_{10}(r)\ x / r$', fontsize=20)
-            plt.ylabel(r'$\log_{10}(r)\ y / r$', fontsize=20)
+            plt.xlabel(r'$\log_{10}(r)\ x / r$')
+            plt.ylabel(r'$\log_{10}(r)\ y / r$')
         else:
-            plt.xlabel(r'$\log_{10}(r)\ x / r$', fontsize=20)
-            plt.ylabel(r'$\log_{10}(r)\ z / r$', fontsize=20)
+            plt.xlabel(r'$\log_{10}(r)\ x / r$')
+            plt.ylabel(r'$\log_{10}(r)\ z / r$')
     else:
         if kwargs['midplane']:
-            plt.xlabel(r'$x/R_{A}$', fontsize=20)
-            plt.ylabel(r'$y/R_{A}$', fontsize=20)
+            plt.xlabel(r'$x$')
+            plt.ylabel(r'$y$')
         else:
-            plt.xlabel(r'$x/R_{A}$', fontsize=20)
-            plt.ylabel(r'$z/R_{A}$', fontsize=20)
-    cbar = plt.colorbar(im, shrink=0.8)
-    if kwargs['entropy'] :
-        cbar.set_label(r'$\sigma/\sigma_{\infty}$', fontsize=20)
-        saveasprefix = 'ent'
-    elif kwargs['mach'] :
-        cbar.set_label(r'$\mathcal{M}$', fontsize=20)
-        saveasprefix = 'mach'
-    elif kwargs['cs'] :
-        cbar.set_label(r'$c_{s}$', fontsize=20)
-        saveasprefix = 'cs'
-    elif kwargs['head'] :
-        cbar.set_label(r'$B$ (ergs)', fontsize=20)
-        #cbar.set_ticks([7.4e12,7.6e12,7.8e12,8.0e12])
-        saveasprefix = 'head'
-    elif kwargs['enthalpy'] :
-        cbar.set_label(r'$h$ (ergs)', fontsize=20)
-        saveasprefix = 'enth'
-    elif kwargs['quantity'] == 'press' :
-        cbar.set_label(r'$P$ (baryes)', fontsize=20)
-        saveasprefix = 'pres'
-    elif kwargs['quantity'] == 'vorticity' :
-        cbar.set_label(r'$\nabla\times v$', fontsize=20)
-        saveasprefix = 'vort'
-    else :
-        cbar.set_label(r'$\rho$ (g/cm$^{3}$)', fontsize=20)
-        saveasprefix = 'rho'
-    #plt.annotate( r'$t = $' + str(time) + r' $R_{A}/c_{s}$', xy=(0.02,0.02), xytext=(0.02,0.02), xycoords='axes fraction', color='white', size=16 )
-    #plt.annotate( r'$\eta=10,\mathcal{M}=4$', xy=(0.02,0.02), xytext=(0.02,0.02), xycoords='axes fraction', color='white', size=20 )
+            plt.xlabel(r'$x$')
+            plt.ylabel(r'$z$')
+    cbar = plt.colorbar(im)
+    cbar.set_label(cbar_label, fontsize=16)
+    #myboundaries = [0.0,0.25,0.5,0.75,1.0,1.25,1.5,1.75,2.0]
+    #cbar = plt.colorbar(im, shrink=0.887, anchor=(0.0,0.78), boundaries=myboundaries) # 0.8
+    #ax = plt.axes()
+    #cbar = plt.colorbar(im, boundaries=myboundaries)
+    #cbar.ax.tick_params(labelsize=14)
+
+    #plt.annotate( r'$t = $' + str(time)[0:4] + r' $R_{A}/c_{s}$', xy=(0.02,0.02), xytext=(0.02,0.02), xycoords='axes fraction', color='white', size=16 ) # 16
+    #plt.annotate( r'$\mathcal{M}_{\infty}=0.6$, $\gamma=5/3$', xy=(0.02,0.02), xytext=(0.02,0.02), xycoords='axes fraction', color='red', size=20 )
+    #ax.text(0.02, 0.02, r'$\mathcal{M}_{\infty}=0.6$, $\gamma=5/3$', color='black', horizontalalignment='left', verticalalignment='bottom', transform=ax.transAxes, bbox=dict(facecolor='white', edgecolor='black'), size=16)
+    #plt.tight_layout()
+
     if(nfiles>0):
         kwargs['output_file'] = saveasprefix + filename[myj]
     if kwargs['output_file'] == 'show':
         plt.show()
     else:
         plt.savefig(kwargs['output_file'], bbox_inches='tight')
-        print 'saved figure',kwargs['output_file']
+        print('saved figure',kwargs['output_file'])
 
 
 # Execute main function
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('data_file',
-                        help='name of input file, possibly including path')
+    #parser.add_argument('data_file',
+    #                    help='name of input file, possibly including path')
     parser.add_argument('quantity',
                         help='name of quantity to be plotted')
-    parser.add_argument('output_file',
-                        help=('name of output to be (over)written, possibly including '
-                              'path; use "show" to show interactive plot instead'))
+    #parser.add_argument('output_file',
+    #                    help=('name of output to be (over)written, possibly including '
+    #                          'path; use "show" to show interactive plot instead'))
     parser.add_argument('-m',
                         '--midplane',
                         action='store_true',
@@ -578,61 +685,21 @@ if __name__ == '__main__':
                         type=int,
                         default=100,
                         help='linear size of stream line sampling grid')
-    parser.add_argument('--xoffset',
-                        type=float,
-                        default=0.0,
-                        help='x offset of plot center')
     parser.add_argument('--theta_compression',
                         type=float,
                         default=None,
                         help=('compression parameter h in '
                               'theta = pi*x_2 + (1-h)/2 * sin(2*pi*x_2)'))
-    parser.add_argument('--entropy',
-                        action='store_true',
-                        help=('plot entropy'))
-    parser.add_argument('--bound',
-                        action='store_true',
-                        help=('plot bound material'))
-    parser.add_argument('--energy',
-                        action='store_true',
-                        help=('plot bound material'))
-    parser.add_argument('--totalenthalpy',
-                        action='store_true',
-                        help=('plot bound material'))
-    parser.add_argument('--mach',
-                        action='store_true',
-                        help=('plot Mach number'))
-    parser.add_argument('--kinetic',
-                        action='store_true',
-                        help=('plot kinetic energy'))
-    parser.add_argument('--head',
-                        action='store_true',
-                        help=('plot total head'))
-    parser.add_argument('--enthalpy',
-                        action='store_true',
-                        help=('plot enthalpy'))
-    parser.add_argument('--bernoulli',
-                        action='store_true',
-                        help=('plot Bernoulli number'))
-    parser.add_argument('--vorticity',
-                        action='store_true',
-                        help=('plot vorticity'))
-    parser.add_argument('--cs',
-                        action='store_true',
-                        help=('plot sound speed'))
-    parser.add_argument('--gm',
+    parser.add_argument('--xoffset',
                         type=float,
                         default=0.0,
-                        help=('mu of planet'))
+                        help='x offset of plot center')
     parser.add_argument('--lscale',
                         type=float,
                         default=1.0,
                         help=('length scale'))
     args = parser.parse_args()
-    if(nfiles>0):
-        jindex=0
-        for name in filename :
-            main(jindex,**vars(args))
-            jindex = jindex+1
-    else :
-        main(0,**vars(args))
+    jindex=0
+    for name in filename :
+        main(jindex,**vars(args))
+        jindex = jindex+1 

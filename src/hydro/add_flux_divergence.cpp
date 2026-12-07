@@ -47,6 +47,16 @@ void Hydro::AddFluxDivergence(const Real wght, AthenaArray<Real> &u_out) {
                  &x2area_p1 = x2face_area_p1_, &x3area = x3face_area_,
                  &x3area_p1 = x3face_area_p1_, &vol = cell_volume_, &dflx = dflx_;
 
+  // reset flux divergence for x1
+  for (int k=ks; k<=ke; ++k) {
+    for (int j=js; j<=je; ++j) {
+#pragma omp simd
+      for (int i=is; i<=ie; ++i) {
+        pmb->pcoord->fluxDivX1(k,j,i) = 0.0;
+      }
+    }
+  }
+
   for (int k=ks; k<=ke; ++k) {
     for (int j=js; j<=je; ++j) {
       // calculate x1-flux divergence
@@ -90,6 +100,8 @@ void Hydro::AddFluxDivergence(const Real wght, AthenaArray<Real> &u_out) {
           if ( !pmb->pcoord->IsBoundaryCell(k,j,i) ) {
             u_out(n,k,j,i) -= wght*dflx(n,i)/vol(i);
           }
+          // add flux divergence to del dot v
+          if(n==0) pmb->pcoord->fluxDivX1(k,j,i) += dflx(IDN,i)/vol(i);
         }
       }
     }
