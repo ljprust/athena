@@ -55,11 +55,16 @@ class Coordinates {
   static Real boundary_radius;
   // controls behavior of shear layer at boundary surface
   static Real fShearFactor;
+  static Real boundary_semiaxis_a;
+  static Real boundary_semiaxis_b;
+  static Real boundary_semiaxis_c;
 
   // functions...
   // ...to identify boundary cells and faces
   virtual bool IsBoundaryCell(const int k, const int j, const int i);
   virtual Real Distance(Real x1a, Real x2a, Real x3a, Real x1b, Real x2b, Real x3b);
+  virtual bool InEllipsoid(Real x1a, Real x2a, Real x3a, Real x1b, Real x2b, Real x3b,
+                           Real a, Real b, Real c);
   //virtual bool IsBoundaryFace(const int kleft,  const int jleft,  const int ileft,
   //                            const int kright, const int jright, const int iright);
   // ...to compute length of edges

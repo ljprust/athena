@@ -10,6 +10,7 @@
 
 // C++ headers
 #include <algorithm>
+#include <sstream>
 
 // Athena++ headers
 #include "../athena.hpp"
@@ -34,6 +35,9 @@ Coordinates::Coordinates(MeshBlock *pmb, ParameterInput *pin, bool flag) :
   Coordinates::boundary_center_x3 = pin->GetOrAddReal("problem","boundary_center_x3",0.0);
   Coordinates::boundary_radius    = pin->GetOrAddReal("problem","boundary_radius"   ,0.0);
   Coordinates::fShearFactor       = pin->GetOrAddReal("problem","fShearFactor"      ,0.0);
+  Coordinates::boundary_semiaxis_a = pin->GetOrAddReal("problem","boundary_semiaxis_a",0.0);
+  Coordinates::boundary_semiaxis_b = pin->GetOrAddReal("problem","boundary_semiaxis_b",0.0);
+  Coordinates::boundary_semiaxis_c = pin->GetOrAddReal("problem","boundary_semiaxis_c",0.0);
 
   // Set indices
   if (coarse_flag) {
@@ -336,6 +340,9 @@ Real Coordinates::boundary_center_x2 = 0.0;
 Real Coordinates::boundary_center_x3 = 0.0;
 Real Coordinates::boundary_radius    = 0.0;
 Real Coordinates::fShearFactor       = 0.0;
+Real Coordinates::boundary_semiaxis_a = 0.0;
+Real Coordinates::boundary_semiaxis_b = 0.0;
+Real Coordinates::boundary_semiaxis_c = 0.0;
 
 //----------------------------------------------------------------------------------------
 // IsBoundaryCell: determine if a cell comprises the boundary based
@@ -345,16 +352,72 @@ bool Coordinates::IsBoundaryCell(const int k, const int j, const int i) {
 #pragma omp simd
   Real dist;
   bool isBound;
-  dist = Distance(Coordinates::boundary_center_x1,
-                  Coordinates::boundary_center_x2,
-                  Coordinates::boundary_center_x3,
-                  x1v(i),
-                  x2v(j),
-                  x3v(k));
-  isBound = dist < Coordinates::boundary_radius;
+
+  if (Coordinates::boundary_radius > 0.0) { // sphere
+    dist = Distance(Coordinates::boundary_center_x1,
+                    Coordinates::boundary_center_x2,
+                    Coordinates::boundary_center_x3,
+                    x1v(i),
+                    x2v(j),
+                    x3v(k));
+    isBound = dist < Coordinates::boundary_radius;
+  } else if (Coordinates::boundary_semiaxis_a > 0.0) { // ellipsoid
+    isBound = InEllipsoid(Coordinates::boundary_center_x1,
+                          Coordinates::boundary_center_x2,
+                          Coordinates::boundary_center_x3,
+                          x1v(i),
+                          x2v(j),
+                          x3v(j),
+                          Coordinates::boundary_semiaxis_a,
+                          Coordinates::boundary_semiaxis_b,
+                          Coordinates::boundary_semiaxis_c);
+  } else {
+    std::stringstream msg;
+    msg << "### FATAL ERROR in coordinates.cpp" << std::endl
+        << "boundary shape not defined" << std::endl;
+    ATHENA_ERROR(msg);
+  }
   return isBound;
 }
 
+//----------------------------------------------------------------------------------------
+// InEllipsoid: determine whether a point lies within an ellipsoid
+
+bool Coordinates::InEllipsoid(Real x1a, Real x2a, Real x3a, 
+                              Real x1b, Real x2b, Real x3b,
+                              Real a,   Real b,   Real c) {
+#pragma omp simd
+  Real xa, ya, za, xb, yb, zb, dist;
+  bool inside;
+
+  if (std::strcmp(COORDINATE_SYSTEM, "cartesian") == 0) {
+    xa = x1a;
+    xb = x1b;
+    ya = x2a;
+    yb = x2b;
+    za = x3a;
+    zb = x3b;
+  } else if (std::strcmp(COORDINATE_SYSTEM, "cylindrical") == 0) { // r, phi, z
+    xa = x1a*std::cos(x2a);
+    xb = x1b*std::cos(x2b);
+    ya = x1a*std::sin(x2a);
+    yb = x1b*std::sin(x2b);
+    za = x3a;
+    zb = x3b;
+  } else if (std::strcmp(COORDINATE_SYSTEM, "spherical_polar") == 0) { // r, theta, phi
+    xa = x1a*std::sin(x2a)*std::cos(x3a);
+    xb = x1b*std::sin(x2b)*std::cos(x3b);
+    ya = x1a*std::sin(x2a)*std::sin(x3a);
+    yb = x1b*std::sin(x2b)*std::sin(x3b);
+    za = x1a*std::cos(x2a);
+    zb = x1b*std::cos(x2b);
+  }
+
+  dist = (xa-xb)*(xa-xb)/a/a + (ya-yb)*(ya-yb)/b/b + (za-zb)*(za-zb)/c/c;
+  inside = dist < 1.0;
+
+  return inside;
+}
 
 //----------------------------------------------------------------------------------------
 // Distance: get the distance between two points
