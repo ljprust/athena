@@ -125,6 +125,29 @@ void Mesh::InitUserMeshData(ParameterInput* pin) {
     return;
 }
 
+void MeshBlock::InitUserMeshBlockData(ParameterInput *pin)
+{
+  AllocateUserOutputVariables(5);
+  return;
+}
+
+void MeshBlock::UserWorkBeforeOutput(ParameterInput *pin)
+{
+  for(int k=ks; k<=ke; k++) {
+    for(int j=js; j<=je; j++) {
+      for(int i=is; i<=ie; i++) {
+        user_out_var(0,k,j,i) = pcoord->fluxDivX1(k,j,i);
+        user_out_var(1,k,j,i) = pcoord->vDotGradRho(0,k,j,i);
+        user_out_var(2,k,j,i) = pcoord->vDotGradRho(1,k,j,i);
+        user_out_var(3,k,j,i) = pcoord->vDotGradRho(2,k,j,i);
+        user_out_var(4,k,j,i) = pcoord->forceOnBoundary(0,k,j,i);
+        //user_out_var(5,k,j,i) = pcoord->forceOnBoundary(1,k,j,i);
+        //user_out_var(6,k,j,i) = pcoord->forceOnBoundary(2,k,j,i);
+      }
+    }
+  }
+}
+
 //========================================================================================
 //! \fn void MeshBlock::ProblemGenerator(ParameterInput *pin)
 //! \brief Initializes SN ejecta.
