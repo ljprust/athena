@@ -54,7 +54,7 @@ std::vector<Real> r_in, rho_in, pres_in;
 namespace {
 // problem parameters which are useful to make global to this file
 Real rho_inf, vel_inf, pres_inf, gammagas; 
-Real R_planet, GM_planet, rho_inner, pres_inner, x1min;
+Real R_planet, GM_planet, rho_inner, pres_inner, x1min, R_out;
 bool diode, staticBoundary;
 int  NumToRead;
 } // namespace
@@ -69,6 +69,7 @@ int  NumToRead;
 void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   // read in parameters from parameter file
+  R_out		 = pin->GetOrAddReal(	"mesh"	 , "x1max",	     0.0);
   GM_planet      = pin->GetOrAddReal(   "problem", "GM",             0.0);
   rho_inf        = pin->GetOrAddReal(   "problem", "rho_inf",        1.0);
   vel_inf        = pin->GetOrAddReal(   "problem", "vel_inf",        1.0);
@@ -87,9 +88,9 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   // read in planet profile from text files
   char rFile[256], rhoFile[256], presFile[256];
-  sprintf(rFile,    "r.txt");
-  sprintf(rhoFile,  "rho.txt");
-  sprintf(presFile, "pres.txt");
+  sprintf(rFile,    "pm_r.txt");
+  sprintf(rhoFile,  "pm_rho.txt");
+  sprintf(presFile, "pm_pres.txt");
   printf("Opening data files with state variables...\n");
   std::ifstream rFileRead, rhoFileRead, presFileRead;
   rFileRead.open(rFile);
@@ -176,7 +177,7 @@ void MeshBlock::ProblemGenerator(ParameterInput *pin) {
 
           rho    = rho_inf;
           pres   = pres_inf;
-          vel    = vel_inf;
+          vel    = 0.0;
           scalar = 0.0; // not planetary material
 
         }
@@ -222,6 +223,8 @@ void WindTunnelInflowOutflow(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real>
   bool inflow, applyDiode;
   Real theta;
   Real rho, pres;
+  Real tcross = (2.0 * R_out) / vel_inf; 
+  Real vel = std::min((vel_inf / tcross) * time, vel_inf);
 
   for (int k=kl; k<=ku; ++k) {
     for (int j=jl; j<=ju; ++j) {
@@ -235,8 +238,8 @@ void WindTunnelInflowOutflow(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real>
         if (inflow || staticBoundary) {
           // set half of the outer boundary to upstream conditions
           prim(IDN,k,j,iu+i) =  rho_inf;
-          prim(IM1,k,j,iu+i) =  vel_inf*std::cos(theta);
-          prim(IM2,k,j,iu+i) = -vel_inf*std::sin(theta);
+          prim(IM1,k,j,iu+i) =  vel*std::cos(theta);
+          prim(IM2,k,j,iu+i) = -vel*std::sin(theta);
           prim(IM3,k,j,iu+i) =  0.0;
           prim(IEN,k,j,iu+i) =  pres_inf;
           for (int l=0; l<NSCALARS; ++l) {
