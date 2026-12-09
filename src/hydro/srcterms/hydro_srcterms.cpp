@@ -36,7 +36,24 @@ HydroSourceTerms::HydroSourceTerms(Hydro *phyd, ParameterInput *pin) {
   // set the point source only when the coordinate is spherical or 2D
   // It works even for cylindrical with the orbital advection.
   flag_point_mass_ = false;
-  gm_ = pin->GetOrAddReal("problem","GM",0.0);
+
+  //gm_ = pin->GetOrAddReal("problem","GM",0.0);
+  Real RAR, mu, mach2, cs2, vel2, rho0, p0, gammagas;
+  rho0     = pin->GetOrAddReal("problem","rho0",1.0);
+  p0       = pin->GetOrAddReal("problem","p0",1.0);
+  gammagas = pin->GetOrAddReal("hydro","gamma",0.0);
+  RAR      = pin->GetOrAddReal("problem","RAR",0.0);
+  mu       = pin->GetOrAddReal("problem","machangle",0.0);
+  mu = mu*3.14159/16.0;
+  cs2 = gammagas*p0/rho0;
+  if (mu>8.0) { // subsonic
+    mach2 = 1.0/std::cos(mu)*std::cos(mu)+1.0;
+  } else { // supersonic
+    mach2 = 1.0/std::sin(mu)/std::sin(mu);
+  }
+  vel2 = mach2*cs2;
+  gm_ = RAR*7.0e9/2.0*vel2;
+
   bool orbital_advection_defined
          = (pin->GetOrAddInteger("orbital_advection","OAorder",0)!=0)?
            true : false;
