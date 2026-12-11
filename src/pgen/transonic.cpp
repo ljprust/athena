@@ -72,11 +72,10 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   cs = std::sqrt(gammagas*p0/rho0);
   mu = pin->GetOrAddReal("problem","machangle",0.0);
-  mu = mu*3.14159/16.0;
   if (mu>8.0) { // subsonic
-    mach = 1.0/std::sqrt(std::cos(mu)*std::cos(mu)+1.0);
+    mach = 1.0/std::sqrt(std::cos(mu*3.14159/16.0)*std::cos(mu*3.14159/16.0)+1.0);
   } else { // supersonic
-    mach = 1.0/std::sin(mu);
+    mach = 1.0/std::sin(mu*3.14159/16.0);
   }
   vel0 = mach*cs;
   std::cout << "Detected Mach number: " << mach << std::endl;

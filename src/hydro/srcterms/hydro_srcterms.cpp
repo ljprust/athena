@@ -44,15 +44,15 @@ HydroSourceTerms::HydroSourceTerms(Hydro *phyd, ParameterInput *pin) {
   gammagas = pin->GetOrAddReal("hydro","gamma",0.0);
   RAR      = pin->GetOrAddReal("problem","RAR",0.0);
   mu       = pin->GetOrAddReal("problem","machangle",0.0);
-  mu = mu*3.14159/16.0;
   cs2 = gammagas*p0/rho0;
   if (mu>8.0) { // subsonic
-    mach2 = 1.0/std::cos(mu)*std::cos(mu)+1.0;
+    mach2 = 1.0/(std::cos(mu*3.14159/16.0)*std::cos(mu*3.14159/16.0)+1.0);
   } else { // supersonic
-    mach2 = 1.0/std::sin(mu)/std::sin(mu);
+    mach2 = 1.0/std::sin(mu*3.14159/16.0)/std::sin(mu*3.14159/16.0);
   }
   vel2 = mach2*cs2;
   gm_ = RAR*7.0e9/2.0*vel2;
+  std::cout << "GM = " << gm_ << std::endl;
 
   bool orbital_advection_defined
          = (pin->GetOrAddInteger("orbital_advection","OAorder",0)!=0)?
