@@ -88,9 +88,9 @@ void Mesh::InitUserMeshData(ParameterInput *pin) {
 
   // read in planet profile from text files
   char rFile[256], rhoFile[256], presFile[256];
-  sprintf(rFile,    "pm_r.txt");
-  sprintf(rhoFile,  "pm_rho.txt");
-  sprintf(presFile, "pm_pres.txt");
+  sprintf(rFile,    "r.txt");
+  sprintf(rhoFile,  "rho.txt");
+  sprintf(presFile, "pres.txt");
   printf("Opening data files with state variables...\n");
   std::ifstream rFileRead, rhoFileRead, presFileRead;
   rFileRead.open(rFile);
