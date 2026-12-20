@@ -307,11 +307,11 @@ void PlanetInnerBoundary(MeshBlock *pmb, Coordinates *pco, AthenaArray<Real> &pr
         rho  = std::max(rho,  rho_inf);
         pres = std::max(pres, pres_inf);
 
-        prim(IDN,k,j,il-i) = rho_inner;
+        prim(IDN,k,j,il-i) = rho;
         prim(IM1,k,j,il-i) = 0.0;
         prim(IM2,k,j,il-i) = 0.0;
         prim(IM3,k,j,il-i) = 0.0;
-        prim(IEN,k,j,il-i) = pres_inner;
+        prim(IEN,k,j,il-i) = pres;
 
         pmb->pscalars->r(0,k,j,i) = 1.0;
         pmb->pscalars->r(1,k,j,i) = 1.0;
